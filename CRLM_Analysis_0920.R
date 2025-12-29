@@ -2553,6 +2553,9 @@ netAnalysis_river(cellchat_lm, pattern = "incoming")
 Epi <- readRDS("subset_25000_cells.rds")
 GDSC2_Res <- readRDS("GDSC2_Res.rds")
 GDSC2_Expr <- readRDS("GDSC2_Expr (RMA Normalized and Log Transformed).rds")
+#CTPR analysis can be performed using the following data as a substitute; the procedure is the same
+#CTRP2_Res <- readRDS("CTRP2_Res.rds")
+#CTRP2_Expr <- readRDS("CTRP2_Expr (TPM, not log transformed).rds")
 peu_gene <- read.csv("deg.csv")
 a<- peu_gene$gene
 write.table(a,file = "mac_edc_intersect_deg.txt",
@@ -2604,6 +2607,7 @@ ggplot(ego_1) +
   xlab("-log10(p.value)") + ylab("")
 save.image("UP_GDSC.RData")
 
+#GDSC/CTPR
 #Constructing Gene Expression Matrix
 s.deg <- read.csv("deg.csv")
 rownames(s.deg) <- s.deg$gene
@@ -2679,22 +2683,15 @@ for(i in drugnames){
   print(i)
   drug_res_2 %>% dplyr::select(i,"subtype") -> rt1 
   colnames(rt1)[1] <- "drug"
-  a <- as.numeric(rt1[which(rt1$subtype=="nEDC"),]$drug)
-  b <- as.numeric(rt1[which(rt1$subtype=="EDC"),]$drug)
+  a <- as.numeric(rt1[which(rt1$subtype=="EDC"),]$drug)
+  b <- as.numeric(rt1[which(rt1$subtype=="nEDC"),]$drug)
   c <- mean(a)
   d <- mean(a)/mean(b)
   p <- wilcox.test(a,b, alternative = "less",exact = F, correct = F)
   if(p$p.value < 0.001 & d <1){
     pdf(paste0("./GDSC/",i,"-sig.pdf"), width=5, height=4.5)
     rt1$log_drug <- log10(rt1$drug)
-    if(i == "Afatinib_1032") {
-      y_limits <- c(0.75, 1.75)
-    } else if(i == "AZD2014_1441") {
-      y_limits <- c(1.3, 1.7)
-    } else {
-      y_limits <- range(rt1$log_drug)  
-    }
-    p1 <-  ggplot(rt1,aes(x = subtype, y = log_drug, fill  = subtype)) +
+        p1 <-  ggplot(rt1,aes(x = subtype, y = log_drug, fill  = subtype)) +
       geom_violin(position = position_dodge(0.9),alpha = 0.5,
                   width = 1.0,trim = T) +
       geom_boxplot(alpha=0.2,width=0.40,
@@ -2712,8 +2709,7 @@ for(i in drugnames){
       theme(axis.title.x = element_text(color="black", size=12, face="bold")) +
       theme(plot.title = element_text(color="red", size=12, face="bold.italic"),
             axis.title.x = element_text(color="black", size=12, face="bold"),
-            axis.title.y = element_text(color="#993333", size=12, face="bold")) +
-      coord_cartesian(ylim = y_limits)  
+            axis.title.y = element_text(color="#993333", size=12, face="bold")) 
     print(p1)
     dev.off() 
     aa <- cbind(i,p$p.value,c,d)
@@ -2786,6 +2782,71 @@ ggplot(UCB_lodes,
         panel.border = element_blank()) + 
   guides(fill ="none" )  
 
+# Gene expression plot drawing
+dim(expr_test)
+head(expr_test[, 1:5])  
+# Extract expression values of the IFI30 gene
+if("IFI30" %in% rownames(expr_test)) {
+  IFI30_expression <- as.numeric(expr_test["IFI30", ])
+} else {
+  expr_test_df <- as.data.frame(expr_test)
+  if("IFI30" %in% expr_test_df[, 1]) {
+    IFI30_expression <- as.numeric(expr_test_df[expr_test_df[, 1] == "IFI30", -1])
+  } else {
+    stop("IFI30 gene not found, please check if the gene name is correct")
+  }
+}
+# Calculate expression threshold (using median)
+threshold <- median(IFI30_expression, na.rm = TRUE)
+cell_groups <- ifelse(IFI30_expression > threshold, "High", "Low")
+table(cell_groups)
+# Add grouping information to the data
+group_info <- data.frame(
+  Cell = colnames(expr_test),
+  IFI30_Expression = IFI30_expression,
+  Group = cell_groups
+)
+# Extract expression values of the PRXL2C gene
+if("PRXL2C" %in% rownames(expr_test)) {
+  PRXL2C_expression <- as.numeric(expr_test["PRXL2C", ])
+} else {
+   expr_test_df <- as.data.frame(expr_test)
+  if("PRXL2C" %in% expr_test_df[, 1]) {
+    PRXL2C_expression <- as.numeric(expr_test_df[expr_test_df[, 1] == "PRXL2C", -1])
+  } else {
+    stop("PRXL2C gene not found, please check if the gene name is correct")
+  }
+}
+threshold <- median(PRXL2C_expression, na.rm = TRUE)
+cell_groups <- ifelse(PRXL2C_expression > threshold, "High", "Low")
+table(cell_groups)
+group_info <- data.frame(
+  Cell = colnames(expr_test),
+  PRXL2C_Expression = PRXL2C_expression,
+  Group = cell_groups
+)
+#Extract drug sensitivity data
+library(dplyr)
+drug_res_Rapamycin <- drug_res %>%
+  as.data.frame() %>%
+  select(Rapamycin_1084) %>%
+  mutate(Cell = drug_res$sampleID) %>%
+  select(Cell, sensitivity = Rapamycin_1084)
+head(drug_res_Rapamycin)
+
+Rapamycin <- left_join(drug_res_Rapamycin, group_info, by = "Cell")
+
+ggplot(Rapamycin, mapping = aes(x = Group, y = sensitivity,fill=Group)) +
+  geom_violin(trim = FALSE,width=0.5)+
+  geom_boxplot(width=0.1)+
+  scale_fill_manual(values = c("#BEE8E8","#aeb2d1"))+
+  ylim(2.5,5)+
+  stat_compare_means(method = 'wilcox.test', 
+                     label = 'p.format',
+                     paired = FALSE,
+                     label.x.npc = 'centre', 
+                     label.y.npc = 'top')+
+  ylab("Rapamycin Sentivity (IC50)")
 
 ###############PART 2 TCGA-COAD Data Analysis###############
 
@@ -2916,6 +2977,9 @@ setwd("./Mac")
 EPI1 <- readRDS("subset_25000_cells.rds")
 GDSC2_Res <- readRDS("GDSC2_Res.rds")
 GDSC2_Expr <- readRDS("GDSC2_Expr (RMA Normalized and Log Transformed).rds")
+#CTPR analysis can be performed using the following data as a substitute; the procedure is the same
+#CTRP2_Res <- readRDS("CTRP2_Res.rds")
+#CTRP2_Expr <- readRDS("CTRP2_Expr (TPM, not log transformed).rds")
 peu_gene <- read.csv("./s.deg.csv")
 a<- peu_gene$gene
 write.table(a,file = "mac_edc_intersect_deg.txt",
@@ -3030,22 +3094,15 @@ for(i in drugnames){
   print(i)
   drug_res_2 %>% dplyr::select(i,"subtype") -> rt1 
   colnames(rt1)[1] <- "drug"
-  a <- as.numeric(rt1[which(rt1$subtype=="M1"),]$drug)
-  b <- as.numeric(rt1[which(rt1$subtype=="M2"),]$drug)
+  a <- as.numeric(rt1[which(rt1$subtype=="M2"),]$drug)
+  b <- as.numeric(rt1[which(rt1$subtype=="M1"),]$drug)
   c <- mean(a)
   d <- mean(a)/mean(b)
   p <- wilcox.test(a,b, alternative = "less",exact = F, correct = F)
   if(p$p.value < 0.001 & d <1){
     pdf(paste0("./Mac/oncoPredict/",i,"-sig.pdf"), width=5, height=4.5)
     rt1$log_drug <- log10(rt1$drug)
-    if(i == "ABT737_1910") {
-      y_limits <- c(1.00, 1.75)
-    } else if(i == "Alpelisib_1560") {
-      y_limits <- c(1.8, 2.2)
-    } else {
-      y_limits <- range(rt1$log_drug)  
-    }
-    p1 <-  ggplot(rt1,aes(x = subtype, y = log_drug, fill  = subtype)) +
+        p1 <-  ggplot(rt1,aes(x = subtype, y = log_drug, fill  = subtype)) +
       geom_violin(position = position_dodge(0.9),alpha = 0.5,
                   width = 1.0,trim = T) +
       geom_boxplot(alpha=0.2,width=0.40,
@@ -3063,8 +3120,7 @@ for(i in drugnames){
       theme(axis.title.x = element_text(color="black", size=12, face="bold")) +
       theme(plot.title = element_text(color="red", size=12, face="bold.italic"),
             axis.title.x = element_text(color="black", size=12, face="bold"),
-            axis.title.y = element_text(color="#993333", size=12, face="bold")) +
-      coord_cartesian(ylim = y_limits)   
+            axis.title.y = element_text(color="#993333", size=12, face="bold"))  
     print(p1)
     dev.off() 
     aa <- cbind(i,p$p.value,c,d)
@@ -3138,6 +3194,70 @@ ggplot(UCB_lodes,
         panel.grid =element_blank(), 
         panel.border = element_blank()) + 
   guides(fill ="none" )  
+
+# Gene expression plot drawing
+dim(expr_test)
+head(expr_test[, 1:5])  
+# Extract expression values of the IFI30 gene
+if("IFI30" %in% rownames(expr_test)) {
+  IFI30_expression <- as.numeric(expr_test["IFI30", ])
+} else {
+  expr_test_df <- as.data.frame(expr_test)
+  if("IFI30" %in% expr_test_df[, 1]) {
+    IFI30_expression <- as.numeric(expr_test_df[expr_test_df[, 1] == "IFI30", -1])
+  } else {
+    stop("IFI30 gene not found, please check if the gene name is correct")
+  }
+}
+# Calculate expression threshold (using median)
+threshold <- median(IFI30_expression, na.rm = TRUE)
+cell_groups <- ifelse(IFI30_expression > threshold, "High", "Low")
+table(cell_groups)
+# Add grouping information to the data
+group_info <- data.frame(
+  Cell = colnames(expr_test),
+  IFI30_Expression = IFI30_expression,
+  Group = cell_groups
+)
+# Extract expression values of the PRXL2C gene
+if("PRXL2C" %in% rownames(expr_test)) {
+  PRXL2C_expression <- as.numeric(expr_test["PRXL2C", ])
+} else {
+   expr_test_df <- as.data.frame(expr_test)
+  if("PRXL2C" %in% expr_test_df[, 1]) {
+    PRXL2C_expression <- as.numeric(expr_test_df[expr_test_df[, 1] == "PRXL2C", -1])
+  } else {
+    stop("PRXL2C gene not found, please check if the gene name is correct")
+  }
+}
+threshold <- median(PRXL2C_expression, na.rm = TRUE)
+cell_groups <- ifelse(PRXL2C_expression > threshold, "High", "Low")
+table(cell_groups)
+group_info <- data.frame(
+  Cell = colnames(expr_test),
+  PRXL2C_Expression = PRXL2C_expression,
+  Group = cell_groups
+)
+#Extract drug sensitivity data
+library(dplyr)
+drug_res_azd8055 <- drug_res %>%
+  as.data.frame() %>%
+  select(Rapamycin_1084) %>%
+  mutate(Cell = drug_res$sampleID) %>%
+  select(Cell, sensitivity = Rapamycin_1084)
+head(drug_res_azd8055)
+AZD8055 <- left_join(drug_res_azd8055, group_info, by = "Cell")
+ggplot(AZD8055, mapping = aes(x = Group, y = sensitivity,fill=Group)) +
+  geom_violin(trim = FALSE,width=0.5)+
+  geom_boxplot(width=0.1)+
+  scale_fill_manual(values = c("#BEE8E8","#aeb2d1"))+
+  ylim(2.5,5)+
+  stat_compare_means(method = 'wilcox.test', 
+                     label = 'p.format',
+                     paired = FALSE,
+                     label.x.npc = 'centre', 
+                     label.y.npc = 'top')+
+  ylab("AZD8055 Sentivity (IC50)")
 
 ###############PART 3 Validation with an External Independent Dataset GSE159216###############
 
